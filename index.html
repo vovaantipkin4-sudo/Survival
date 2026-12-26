@@ -15,6 +15,8 @@ h1{color:#a51d1d;font-size:40px;font-weight:400;letter-spacing:2px;text-shadow:0
 button,input{font:18px Georgia,serif;color:#d6cfc2;background:#141111;border:1px solid #5a2222;border-radius:4px;padding:12px;touch-action:none}
 input{text-align:center;text-transform:uppercase;letter-spacing:6px;user-select:text;-webkit-user-select:text;touch-action:auto}
 button:active,button.on{background:#4a1010}
+#big{font-size:44px;letter-spacing:10px;color:#e8e0d0}
+button:disabled,input:disabled{opacity:.4}
 #note{min-height:20px;font-size:14px;color:#8d867c}
 #hud{position:fixed;inset:0;pointer-events:none}
 #top{position:absolute;top:calc(10px + env(safe-area-inset-top));left:0;right:0;text-align:center;font-size:17px}
@@ -36,16 +38,19 @@ button:active,button.on{background:#4a1010}
   <button id="create">Создать комнату</button>
   <input id="code" maxlength="4" placeholder="КОД" autocomplete="off" autocapitalize="characters">
   <button id="join">Войти по коду</button>
-  <p id="note">Сеть пока не подключена: можно осмотреть дом в одиночку.</p>
+  <div id="big"></div>
+  <p id="note">Один создаёт комнату, второй вводит код.</p>
+  <button id="cancel" class="hidden">Отмена</button>
 </div></div>
 
 <div id="hud" class="hidden">
-  <div id="top"><div id="room"></div><div id="stamina"><i id="bar"></i></div></div>
+  <div id="top"><div id="who"></div><div id="room"></div><div id="stamina"><i id="bar"></i></div></div>
   <button id="back">Меню</button>
   <div id="zone"><div id="joy"><div id="knob"></div></div></div>
   <button id="run">Бег</button>
 </div>
 
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script>
 'use strict';
 // ===== Настройки =====
@@ -82,6 +87,7 @@ let W = 0, H = 0, dpr = 1, zoom = 1;
 let playing = false, last = 0;
 
 const player = { x: 10.5*TILE, y: 15.5*TILE, angle: -Math.PI/2, stamina: 100, tired: false, moving: false };
+let remote = null; // напарник
 const input = { x: 0, y: 0, run: false };
 
 // ===== Размер экрана (поворот телефона тоже сюда) =====
@@ -153,32 +159,32 @@ function drawMap() {
     if (c === 'T') { box(x+2, y+6, TILE-4, TILE-12, '#6a4a30'); }
   }));
 }
-function drawPlayer() {
+function drawPlayer(p) {
   ctx.save();
-  ctx.translate(player.x, player.y); ctx.rotate(player.angle);
-  ctx.fillStyle = '#7f8a8c';
+  ctx.translate(p.x, p.y); ctx.rotate(p.angle);
+  ctx.fillStyle = p.color || '#7f8a8c';
   ctx.beginPath(); ctx.arc(0, 0, RADIUS, 0, 7); ctx.fill();
   box(6, -4, 14, 8, '#d8cfae'); // фонарик в руке
   ctx.restore();
 }
 
 // ===== Свет: лучи останавливаются о стены =====
-function ray(a, max) {
+function ray(p, a, max) {
   const dx = Math.cos(a), dy = Math.sin(a);
   for (let d = 4; d < max; d += 5)
-    if (tile(player.x + dx*d, player.y + dy*d) === '#') return d + 10; // чуть подсвечиваем стену
+    if (tile(p.x + dx*d, p.y + dy*d) === '#') return d + 10; // чуть подсвечиваем стену
   return max;
 }
-function lightShape(from, to, rays, max, power) {
-  const g = dctx.createRadialGradient(player.x, player.y, 0, player.x, player.y, max);
+function lightShape(p, from, to, rays, max, power) {
+  const g = dctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, max);
   g.addColorStop(0, `rgba(0,0,0,${power})`);
   g.addColorStop(0.6, `rgba(0,0,0,${power*0.8})`);
   g.addColorStop(1, 'rgba(0,0,0,0)');
   dctx.fillStyle = g;
-  dctx.beginPath(); dctx.moveTo(player.x, player.y);
+  dctx.beginPath(); dctx.moveTo(p.x, p.y);
   for (let i = 0; i <= rays; i++) {
-    const a = from + (to-from)*i/rays, d = ray(a, max);
-    dctx.lineTo(player.x + Math.cos(a)*d, player.y + Math.sin(a)*d);
+    const a = from + (to-from)*i/rays, d = ray(p, a, max);
+    dctx.lineTo(p.x + Math.cos(a)*d, p.y + Math.sin(a)*d);
   }
   dctx.fill();
 }
@@ -193,8 +199,12 @@ function drawDarkness(t) {
   dctx.globalCompositeOperation = 'destination-out';
   const k = zoom/2;
   dctx.setTransform(k, 0, 0, k, W/4 - player.x*k, H/4 - player.y*k);
-  lightShape(0, Math.PI*2, 64, AROUND, 0.7);
-  lightShape(player.angle-CONE, player.angle+CONE, 48, LIGHT, f);
+  lightShape(player, 0, Math.PI*2, 64, AROUND, 0.7);
+  lightShape(player, player.angle-CONE, player.angle+CONE, 48, LIGHT, f);
+  if (remote) { // фонарик напарника тоже виден
+    lightShape(remote, 0, Math.PI*2, 32, 40, 0.6);
+    lightShape(remote, remote.angle-CONE, remote.angle+CONE, 32, LIGHT, f*0.75);
+  }
   ctx.drawImage(dark, 0, 0, dark.width*2, dark.height*2);
 }
 
@@ -215,12 +225,16 @@ const grain = ctx.createPattern(noise, 'repeat');
 function loop(t) {
   const dt = Math.min((t-last)/1000, 0.05); last = t;
   if (playing) update(dt);
+  if (remote) { // плавно догоняем присланную позицию
+    const k = Math.min(1, dt*15);
+    remote.x += (remote.tx - remote.x)*k; remote.y += (remote.ty - remote.y)*k;
+  }
 
   ctx.setTransform(dpr,0,0,dpr,0,0);
   box(0, 0, W, H, '#000');
   ctx.save();
   ctx.translate(W/2, H/2); ctx.scale(zoom, zoom); ctx.translate(-player.x, -player.y);
-  drawMap(); drawPlayer();
+  drawMap(); if (remote) drawPlayer(remote); drawPlayer(player);
   ctx.restore();
   drawDarkness(t);
 
@@ -265,20 +279,138 @@ $('run').addEventListener('pointerdown', e => { $('run').setPointerCapture(e.poi
 ['pointerup','pointercancel','lostpointercapture'].forEach(n =>
   $('run').addEventListener(n, () => setRun(false)));
 
-// ===== Меню (сеть появится на Этапе 2) =====
+// ===== Меню =====
 function show(game) {
   playing = game;
   $('menu').classList.toggle('hidden', game);
   $('hud').classList.toggle('hidden', !game);
   resetJoy(); setRun(false);
 }
-$('create').onclick = () => show(true);
-$('join').onclick = () => {
-  if ($('code').value.length < 4) { $('note').textContent = 'Введите 4 символа кода.'; return; }
-  $('note').textContent = 'Подключение по коду появится на Этапе 2.';
-};
+
+// ===== Сеть (PeerJS) =====
+const PREFIX = 'vyzhivanie-dom-';                 // чтобы коды не пересекались с чужими
+const ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';   // без похожих O/0 и I/1
+const COLORS = ['#7f8a8c', '#a4604c'];
+const FAIL = 'Не удалось соединиться. Выключите VPN или смените сеть и попробуйте снова.';
+let peer = null, conn = null, isHost = false, heard = 0, tick = 0, waitTimer = 0;
+
+function note(text) { $('note').textContent = text; }
+function busy(on) {
+  $('create').disabled = $('join').disabled = $('code').disabled = on;
+  $('cancel').classList.toggle('hidden', !on);
+}
+
+// Выход из комнаты: предупреждаем напарника и закрываем соединение
+function leave(message) {
+  clearTimeout(waitTimer);
+  const p = peer, c = conn;
+  peer = conn = remote = null;
+  if (c && c.open) c.send({ t: 'bye' });
+  if (p) setTimeout(() => p.destroy(), 200);
+  $('big').textContent = '';
+  busy(false); show(false); note(message);
+}
+
+function newPeer(id) {
+  const p = id ? new Peer(id) : new Peer();
+  // Телефон свернули: переподключаемся к серверу с тем же кодом
+  p.on('disconnected', () => setTimeout(() => {
+    if (p === peer && p.disconnected && !p.destroyed) p.reconnect();
+  }, 1000));
+  p.on('error', e => {
+    if (p !== peer || (conn && conn.open)) return;
+    if (e.type === 'peer-unavailable') return leave('Комната не найдена. Проверьте код.');
+    if (e.type === 'unavailable-id' && isHost && !$('big').textContent) return createRoom();
+    setTimeout(() => { if (p === peer && p.destroyed) leave('Нет связи с сервером. Проверьте интернет.'); }, 100);
+  });
+  return p;
+}
+
+function createRoom() {
+  if (!window.Peer) return note('Сеть не загрузилась. Проверьте интернет и обновите страницу.');
+  if (peer) peer.destroy();
+  isHost = true;
+  let code = '';
+  for (let i = 0; i < 4; i++) code += ABC[Math.random()*ABC.length | 0];
+  busy(true); note('Создаём комнату…');
+  const p = peer = newPeer(PREFIX + code);
+  p.on('open', () => {
+    if (p !== peer || conn) return;
+    $('big').textContent = code;
+    note('Передайте код напарнику и ждите.');
+  });
+  p.on('connection', c => {
+    if (p !== peer) return;
+    if (conn) { // третий лишний
+      c.on('open', () => { c.send({ t: 'full' }); setTimeout(() => c.close(), 500); });
+      return;
+    }
+    wire(c);
+  });
+}
+
+function joinRoom() {
+  const code = $('code').value;
+  if (!window.Peer) return note('Сеть не загрузилась. Проверьте интернет и обновите страницу.');
+  if (code.length < 4) return note('Введите 4 символа кода.');
+  isHost = false; busy(true); note('Подключаемся…');
+  const p = peer = newPeer();
+  waitTimer = setTimeout(() => leave(FAIL), 15000);
+  p.on('open', () => { if (p === peer && !conn) wire(p.connect(PREFIX + code, { reliable: true })); });
+}
+
+function wire(c) {
+  conn = c;
+  clearTimeout(waitTimer);
+  waitTimer = setTimeout(() => { if (conn === c && !c.open) lost(c, FAIL); }, 15000);
+  c.on('open', () => { if (conn === c) { clearTimeout(waitTimer); heard = Date.now(); startGame(); } });
+  c.on('data', d => {
+    if (conn !== c) return;
+    heard = Date.now();
+    if (d.t === 'full') leave('В комнате уже двое.');
+    else if (d.t === 'bye') lost(c, 'Напарник вышел из игры.');
+    else if (d.t === 'p' && remote) { remote.tx = d.x; remote.ty = d.y; remote.angle = d.a; }
+  });
+  c.on('close', () => lost(c));
+  c.on('error', () => lost(c));
+}
+
+// Напарник пропал: хозяин ждёт в лобби, гость возвращается в меню
+function lost(c, message) {
+  if (conn !== c) return;
+  if (!isHost) return leave(message || 'Связь потеряна. Войдите по коду ещё раз.');
+  conn = remote = null;
+  c.close(); show(false);
+  note('Напарник отключился. Ждём его по тому же коду.');
+}
+
+function startGame() {
+  const me = isHost ? 0 : 1, spawn = [9.5*TILE, 11.5*TILE], y = 15.5*TILE;
+  Object.assign(player, { x: spawn[me], y, angle: -Math.PI/2, stamina: 100, tired: false, color: COLORS[me] });
+  remote = { x: spawn[1-me], y, tx: spawn[1-me], ty: y, angle: -Math.PI/2, color: COLORS[1-me] };
+  $('who').innerHTML = [0, 1].map(i =>
+    `<span style="color:${COLORS[i]}">● Игрок ${i+1}${i === me ? ' (ты)' : ''}</span>`).join(' &nbsp; ');
+  show(true);
+}
+
+// 15 раз в секунду отправляем свою позицию
+setInterval(() => {
+  const now = Date.now();
+  if (now - tick > 2000) heard = now; // наша вкладка спала: даём напарнику время
+  tick = now;
+  if (!conn || !conn.open || !remote) return;
+  conn.send({ t: 'p', x: player.x, y: player.y, a: player.angle });
+  if (now - heard > 10000) lost(conn);
+}, 66);
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && peer && peer.disconnected && !peer.destroyed) peer.reconnect();
+});
+$('create').onclick = createRoom;
+$('join').onclick = joinRoom;
+$('cancel').onclick = () => leave('Отменено.');
 $('code').oninput = e => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); };
-$('back').onclick = () => show(false);
+$('back').onclick = () => leave('Вы вышли из комнаты.');
 
 document.addEventListener('contextmenu', e => e.preventDefault());
 window.addEventListener('resize', resize);
