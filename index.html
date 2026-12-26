@@ -1,0 +1,805 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Выживание</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;overflow:hidden;background:#000;color:#b9b2a6;font-family:Georgia,serif}
+canvas#game{position:fixed;inset:0;width:100%;height:100%}
+.hidden{display:none!important}
+#menu{position:fixed;inset:0;display:flex;background:rgba(0,0,0,.72);overflow:auto;padding:16px}
+#panel{margin:auto;width:min(300px,100%);display:flex;flex-direction:column;gap:12px;text-align:center}
+h1{color:#a51d1d;font-size:40px;font-weight:400;letter-spacing:2px;text-shadow:0 0 18px #600}
+button,input{font:18px Georgia,serif;color:#d6cfc2;background:#141111;border:1px solid #5a2222;border-radius:4px;padding:12px;touch-action:none}
+input{text-align:center;text-transform:uppercase;letter-spacing:6px;user-select:text;-webkit-user-select:text;touch-action:auto}
+button:active,button.on{background:#4a1010}
+#big{font-size:44px;letter-spacing:10px;color:#e8e0d0}
+button:disabled,input:disabled{opacity:.4}
+#note{min-height:20px;font-size:14px;color:#8d867c}
+#hud{position:fixed;inset:0;pointer-events:none}
+#top{position:absolute;top:calc(10px + env(safe-area-inset-top));left:0;right:0;text-align:center;font-size:17px}
+#stamina{width:140px;height:6px;margin:6px auto;background:#222}
+#stamina i{display:block;height:100%;background:#8d867c}
+#back{position:absolute;top:calc(8px + env(safe-area-inset-top));right:calc(8px + env(safe-area-inset-right));font-size:14px;padding:6px 10px;pointer-events:auto}
+#zone{position:absolute;left:0;bottom:0;width:55%;height:65%;pointer-events:auto;touch-action:none}
+#joy{position:fixed;width:120px;height:120px;border-radius:50%;border:2px solid #6b625a88;background:#ffffff0d}
+#knob{position:absolute;left:34px;top:34px;width:48px;height:48px;border-radius:50%;background:#8d867caa}
+#run{position:absolute;right:calc(24px + env(safe-area-inset-right));bottom:calc(36px + env(safe-area-inset-bottom));width:88px;height:88px;border-radius:50%;pointer-events:auto}
+#help,#hide{position:absolute;right:calc(20px + env(safe-area-inset-right));min-width:120px;pointer-events:auto}
+#help{bottom:calc(200px + env(safe-area-inset-bottom));border-color:#a51d1d}
+#hide{bottom:calc(138px + env(safe-area-inset-bottom))}
+#msg{position:absolute;top:28%;width:100%;text-align:center;font-size:20px;color:#d33;text-shadow:0 0 8px #000;padding:0 12px}
+#flash{position:fixed;inset:0;background:#900;opacity:0;pointer-events:none}
+select{font:16px Georgia,serif;color:#d6cfc2;background:#141111;border:1px solid #5a2222;border-radius:4px;padding:9px}
+#end{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:16px;background:#000d;pointer-events:auto;text-align:center;padding:20px}
+#info{font-size:15px;color:#e0b060}
+#light,#noise{position:absolute;right:calc(122px + env(safe-area-inset-right));width:86px;padding:9px 2px;font-size:15px;pointer-events:auto}
+#light{bottom:calc(36px + env(safe-area-inset-bottom))}
+#noise{bottom:calc(92px + env(safe-area-inset-bottom))}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="menu"><div id="panel">
+  <h1>Выживание</h1>
+  <p>В этом доме вы не одни.</p>
+  <select id="mode"><option value="0" selected>Режим: Выживание</option><option value="1">Режим: Побег</option><option value="2">Режим: Охота</option></select>
+  <select id="map"><option value="0" selected>Карта: Старый дом</option><option value="1">Карта: Подвал</option><option value="2">Карта: Больница</option></select>
+  <select id="mon"><option value="0" selected>Монстр: Тварь</option><option value="1">Монстр: Призрак</option><option value="2">Монстр: Слепой</option></select>
+  <select id="diff"><option value="0">Сложность: Лёгкая</option><option value="1" selected>Сложность: Средняя</option><option value="2">Сложность: Кошмар</option></select>
+  <button id="go" class="hidden">Начать игру</button>
+  <button id="create">Создать комнату</button>
+  <input id="code" maxlength="4" placeholder="КОД" autocomplete="off" autocapitalize="characters">
+  <button id="join">Войти по коду</button>
+  <div id="big"></div>
+  <p id="note">Один создаёт комнату, второй вводит код.</p>
+  <button id="cancel" class="hidden">Отмена</button>
+</div></div>
+
+<div id="hud" class="hidden">
+  <div id="top"><div id="who"></div><div id="room"></div><div id="info"></div><div id="stamina"><i id="bar"></i></div></div>
+  <button id="back">Меню</button>
+  <div id="zone"><div id="joy"><div id="knob"></div></div></div>
+  <button id="run">Бег</button>
+  <button id="light">Свет</button>
+  <button id="noise">Шум</button>
+  <button id="help" class="hidden">Помочь</button>
+  <button id="hide" class="hidden">Спрятаться</button>
+  <div id="msg"></div>
+  <div id="flash"></div>
+  <div id="end" class="hidden"><h1 id="endTitle"></h1><p id="endText"></p><button id="again">Играть снова</button></div>
+</div>
+
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+'use strict';
+// ===== Настройки =====
+const TILE = 48, RADIUS = 13;
+const WALK = 85, RUN = 150;          // скорость, пикселей в секунду
+const LIGHT = 270, CONE = 0.55;      // дальность фонарика и половина угла конуса
+const AROUND = 75;                   // слабый свет вокруг игрока
+
+// ===== Карта: # стена, . пол, W шкаф, B кровать, T стол =====
+let CFG = [0,0,0,1], MAP, WAYS = [], baked, LAMPS = []; // режим, карта, монстр, сложность
+// Комнаты [x,y,ширина,высота,название], проходы, мебель [x,y,ш,в,тип], старт
+const MAPS = [
+{ s: [12,17], r: [[1,1,8,7,'Спальня'],[10,1,8,7,'Библиотека'],[19,1,9,7,'Детская'],[1,9,27,3,'Коридор'],[1,13,8,7,'Кухня'],[10,13,9,7,'Прихожая'],[20,13,8,7,'Гостиная']],
+  d: [[4,8,2,1],[13,8,2,1],[23,8,2,1],[4,12,2,1],[14,12,2,1],[23,12,2,1],[9,16,1,2],[19,16,1,2],[9,3,1,2],[18,3,1,2]],
+  f: [[1,1,1,2,'B'],[7,1,2,1,'W'],[12,3,1,3,'S'],[15,3,1,3,'S'],[27,1,1,2,'B'],[19,1,2,1,'W'],[3,15,3,2,'T'],[1,13,2,1,'W'],[22,16,4,1,'T'],[27,13,1,2,'W'],[10,13,1,1,'W'],[1,9,1,1,'W']] },
+{ s: [12,18], r: [[1,1,9,7,'Котельная'],[11,1,17,6,'Склад'],[1,10,6,10,'Погреб'],[8,9,14,8,'Большой зал'],[23,8,5,12,'Мастерская'],[8,18,14,2,'Тоннель']],
+  d: [[10,3,1,3],[13,7,3,2],[3,8,2,2],[7,11,1,3],[22,11,1,3],[13,17,3,1],[7,18,1,2],[22,18,1,2]],
+  f: [[11,11,1,1,'P'],[18,11,1,1,'P'],[11,14,1,1,'P'],[18,14,1,1,'P'],[3,2,3,3,'K'],[13,2,2,2,'C'],[18,3,4,1,'C'],[24,1,2,3,'C'],[1,19,1,1,'W'],[27,8,1,1,'W'],[27,1,1,1,'W'],[25,12,1,4,'T'],[1,13,2,2,'C']] },
+{ s: [12,17], r: [[1,1,6,7,'Палата № 1'],[8,1,6,7,'Палата № 2'],[15,1,6,7,'Операционная'],[22,1,6,7,'Морг'],[1,9,27,3,'Коридор'],[1,13,8,7,'Приёмный покой'],[10,13,9,7,'Холл'],[20,13,8,7,'Аптека']],
+  d: [[3,8,2,1],[10,8,2,1],[17,8,2,1],[24,8,2,1],[4,12,2,1],[13,12,3,1],[23,12,2,1],[9,15,1,2],[19,15,1,2]],
+  f: [[1,1,1,2,'B'],[6,1,1,2,'B'],[8,1,1,2,'B'],[13,1,1,2,'B'],[17,3,2,2,'T'],[23,1,1,2,'B'],[25,1,1,2,'B'],[27,3,1,3,'W'],[22,15,1,3,'S'],[25,15,1,3,'S'],[3,16,3,1,'T'],[1,13,1,1,'W']] }];
+
+function build(m) {
+  const g = Array.from({ length: 21 }, () => Array(29).fill('#'));
+  const fill = ([x, y, w, h], c) => { for (let j = y; j < y+h; j++) for (let i = x; i < x+w; i++) g[j][i] = c; };
+  [...m.r, ...m.d].forEach(a => fill(a, '.'));
+  m.f.forEach(a => fill(a, a[4]));
+  return g.map(r => r.join(''));
+}
+const creaky = (i, j) => (i*11 + j*7) % 29 === 0; // скрипучие половицы и лужи
+
+const $ = id => document.getElementById(id);
+const canvas = $('game'), ctx = canvas.getContext('2d');
+const dark = document.createElement('canvas'), dctx = dark.getContext('2d');
+let W = 0, H = 0, dpr = 1, zoom = 1;
+let playing = false, last = 0;
+
+const player = { x: 10.5*TILE, y: 15.5*TILE, angle: -Math.PI/2, stamina: 100, tired: false, moving: false };
+let remote = null; // напарник
+const input = { x: 0, y: 0, run: false };
+
+// ===== Размер экрана (поворот телефона тоже сюда) =====
+function resize() {
+  W = window.innerWidth; H = window.innerHeight;
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = W*dpr; canvas.height = H*dpr;
+  dark.width = Math.ceil(W/2); dark.height = Math.ceil(H/2); // темнота в половинном разрешении
+  zoom = Math.max(0.7, Math.min(1.7, Math.min(W, H) / (TILE*8.5)));
+  resetJoy();
+}
+
+// ===== Карта и столкновения =====
+function tile(x, y) {
+  const row = MAP[Math.floor(y/TILE)];
+  return (row && row[Math.floor(x/TILE)]) || '#';
+}
+function blocked(x, y) {
+  const r = RADIUS;
+  return [[-r,-r],[r,-r],[-r,r],[r,r]].some(o => tile(x+o[0], y+o[1]) !== '.');
+}
+function roomName() {
+  const x = player.x/TILE, y = player.y/TILE;
+  const r = MAPS[CFG[1]].r.find(a => x >= a[0] && x < a[0]+a[2] && y >= a[1] && y < a[1]+a[3]);
+  return r ? r[4] : '';
+}
+
+// ===== Движение =====
+function update(dt) {
+  const power = Math.hypot(input.x, input.y);
+  player.moving = power > 0.15 && !player.hid && G.down[me] === null;
+  const running = input.run && player.moving && !player.tired;
+  player.run = running;
+  player.noise = running ? 2 : player.moving ? 1 : 0;
+  if (running) player.stamina = Math.max(0, player.stamina - 30*dt);
+  else player.stamina = Math.min(100, player.stamina + 18*dt);
+  if (player.stamina === 0) player.tired = true;
+  if (player.stamina > 30) player.tired = false;
+
+  if (player.moving) {
+    player.angle = Math.atan2(input.y, input.x);
+    const speed = running ? RUN : WALK;
+    // Оси проверяем по отдельности, чтобы скользить вдоль стен
+    const nx = player.x + input.x*speed*dt;
+    if (!blocked(nx, player.y)) player.x = nx;
+    const ny = player.y + input.y*speed*dt;
+    if (!blocked(player.x, ny)) player.y = ny;
+  }
+  $('room').textContent = roomName();
+  $('bar').style.width = player.stamina + '%';
+  $('bar').style.background = player.tired ? '#8e1616' : '#8d867c';
+}
+
+// ===== Рисование дома =====
+function box(x, y, w, h, color) { ctx.fillStyle = color; ctx.fillRect(x, y, w, h); }
+function bake() {
+  baked = document.createElement('canvas');
+  baked.width = MAP[0].length*TILE; baked.height = MAP.length*TILE;
+  const g = baked.getContext('2d');
+  const r = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+  const floor = [['#443529','#3b2e24'], ['#34383a','#2e3133'], ['#59615a','#4b534e']][CFG[1]];
+  MAP.forEach((row, j) => [...row].forEach((c, i) => {
+    const x = i*TILE, y = j*TILE;
+    if (c === '#') { // кирпичная стена
+      r(x, y, TILE, TILE, '#1d1918');
+      for (let k = 0; k < 4; k++) for (let b = -1; b < 2; b++) {
+        const l = Math.max(0, b*24 + (k%2)*12), e = Math.min(TILE, b*24 + (k%2)*12 + 23);
+        if (e > l) r(x+l, y+k*12, e-l, 11, ['#4a3f3c','#55504d','#6a706c'][CFG[1]]);
+      }
+      return;
+    }
+    r(x, y, TILE, TILE, floor[(i+j)%2]);
+    if (CFG[1] === 0) for (let k = 0; k < 4; k++) { r(x, y+k*12, TILE, 1, '#1f1712'); r(x+(i*17+k*13)%TILE, y+k*12, 1, 12, '#1f1712'); }
+    else { r(x, y, TILE, 1, '#222'); r(x, y, 1, TILE, '#222'); }
+    for (let k = 0; k < 6; k++) r(x+(i*31+j*7+k*19)%46, y+(j*29+i*11+k*23)%46, 2, 2, '#0004');
+    if ((i*7+j*13)%23 === 0) for (let k = 0; k < 9; k++) { // пятна крови
+      g.fillStyle = '#5a070755'; g.beginPath(); g.arc(x+24+Math.sin(k*5)*k*2, y+24+Math.cos(k*3)*k*2, 9-k*0.8, 0, 7); g.fill();
+    }
+    if (MAP[j-1][i] === '#') { r(x, y, TILE, 8, '#0007'); r(x, y+8, TILE, 6, '#0003'); } // тень от стены
+    if (c === '.' && creaky(i, j)) {
+      if (CFG[1] === 1) { g.fillStyle = '#31566655'; g.beginPath(); g.ellipse(x+24, y+24, 21, 14, 0.5, 0, 7); g.fill(); }
+      else { r(x+4, y+12, 40, 10, '#7a6248'); r(x+8, y+25, 34, 9, '#6a543e'); r(x+22, y+12, 2, 22, '#000a'); }
+    }
+    if (c === 'S') { r(x+2, y, 44, 48, '#3a2618'); for (let k = 0; k < 12; k++) r(x+5+(k%4)*10, y+3+Math.floor(k/4)*15, 8, 12, ['#7a3030','#3f5a46','#8a7a50','#39415e'][(k+i+j)%4]); }
+    if (c === 'C') { r(x+2, y+2, 44, 44, '#2c1d10'); r(x+5, y+5, 38, 38, '#8a6436'); g.strokeStyle = '#4a321c'; g.lineWidth = 5; g.beginPath(); g.moveTo(x+7, y+7); g.lineTo(x+41, y+41); g.moveTo(x+41, y+7); g.lineTo(x+7, y+41); g.stroke(); }
+    if (c === 'P') { r(x+4, y+4, 40, 40, '#1c1c1c'); r(x+4, y+4, 34, 34, '#77706a'); r(x+12, y+12, 18, 18, '#8a837c'); }
+    if (c === 'K') { r(x, y, 48, 48, '#5a3a2a'); r(x, y+8, 48, 5, '#2a1a12'); r(x+20, y, 8, 48, '#7a5a44'); r(x+8, y+24, 6, 6, '#f70'); }
+    if (c === 'W') { r(x+3, y+3, 42, 42, '#2a1a10'); r(x+5, y+5, 18, 38, '#6a442c'); r(x+25, y+5, 18, 38, '#6a442c'); r(x+19, y+21, 3, 7, '#cbb'); r(x+26, y+21, 3, 7, '#cbb'); }
+    if (c === 'B') { r(x+3, y+1, 42, 46, '#2a1a10'); r(x+6, y+4, 36, 40, '#b9b4a8'); r(x+11, y+7, 26, 11, '#e6e0d2'); r(x+6, y+21, 36, 23, '#6e2a2a'); r(x+6, y+21, 36, 4, '#8d4a44'); }
+    if (c === 'T') { r(x+2, y+6, 44, 36, '#2a1a10'); r(x+4, y+8, 40, 29, '#7a5636'); r(x+4, y+18, 40, 1, '#4a321f'); r(x+28, y+13, 7, 7, '#c8c2b0'); }
+  }));
+}
+
+// Фонарь вкл/выкл, шумовая приманка, подбор предметов
+let battery = 100, decoy = null, ready = 0;
+const mine = new Set();
+const keysLeft = () => G.keys.filter(k => !k.b && !k.got).length;
+function gear(dt) {
+  if (!player.off) battery = Math.max(0, battery - dt*0.9);
+  if (battery === 0) player.off = true;
+  ready = Math.max(0, ready - dt);
+  $('light').textContent = 'Свет ' + Math.ceil(battery) + '%';
+  $('noise').textContent = ready ? Math.ceil(ready) + ' с' : 'Шум';
+  G.keys.forEach((k, i) => {
+    if (k.got || mine.has(i) || G.down[me] !== null || dist(player, k) > 34) return;
+    mine.add(i); k.got = true; if (k.b) battery = Math.min(100, battery + 60);
+    snd(700, 0.3, 0.3, 'triangle', 1400);
+  });
+}
+$('light').onpointerdown = () => { if (battery > 0) player.off = !player.off; snd(900, 0.05, 0.3, 'square'); };
+$('noise').onpointerdown = () => { // бросить бутылку вперёд
+  if (ready || G.down[me] !== null || player.hid) return;
+  let d = 220, x, y;
+  do { x = player.x + Math.cos(player.angle)*d; y = player.y + Math.sin(player.angle)*d; d -= 12; }
+  while (d > 0 && (tile(x, y) !== '.' || !sees(player, { x, y })));
+  ready = 15; decoy = { x, y, n: Date.now() };
+  snd(3000, 0.4, 0.5, 'noise', 900, 0.25);
+};
+
+// ===== Человечек (вид сверху, смотрит вправо) =====
+function oval(x, y, rx, ry, color) {
+  ctx.fillStyle = color; ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, 7); ctx.fill();
+}
+function drawPlayer(p, i) {
+  const color = p.color || '#7f8a8c', lying = G.down[i] !== null;
+  p.step = (p.step || 0) + Math.min(10, Math.hypot(p.x - (p.ox ?? p.x), p.y - (p.oy ?? p.y)))*0.16;
+  p.ox = p.x; p.oy = p.y;
+  const s = Math.sin(p.step)*7;
+  ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.angle);
+  if (p.hid) ctx.globalAlpha = 0.35;
+  if (lying) { // лежит, раскинув руки
+    oval(0, 0, 24, 18, '#3d0808');
+    oval(-15, -6, 11, 4, '#2b2b30'); oval(-15, 6, 11, 4, '#2b2b30');
+    oval(0, 0, 11, 8, color); oval(3, -13, 4, 9, color); oval(3, 13, 4, 9, color);
+    oval(16, 0, 7, 7, '#c9a58a');
+  } else {
+    oval(s, -5, 7, 4, '#2b2b30'); oval(-s, 5, 7, 4, '#2b2b30');       // ноги
+    oval(-s*0.6 + 2, -13, 6, 3.5, color); oval(9, 11, 8, 3.5, color); // руки
+    box(14, 9, 10, 5, '#d8cfae');                                     // фонарик
+    oval(0, 0, 8, 14, color);                                         // плечи
+    oval(2, 0, 8, 8, '#c9a58a'); oval(0, 0, 7, 7.5, i ? '#6b4a22' : '#241a14'); // голова и волосы
+  }
+  ctx.restore();
+}
+
+// ===== Свет: лучи останавливаются о стены =====
+function ray(p, a, max) {
+  const dx = Math.cos(a), dy = Math.sin(a);
+  for (let d = 4; d < max; d += 5)
+    if (tile(p.x + dx*d, p.y + dy*d) === '#') return d + 10; // чуть подсвечиваем стену
+  return max;
+}
+function lightShape(p, from, to, rays, max, power) {
+  const g = dctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, max);
+  g.addColorStop(0, `rgba(0,0,0,${power})`);
+  g.addColorStop(0.6, `rgba(0,0,0,${power*0.8})`);
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  dctx.fillStyle = g;
+  dctx.beginPath(); dctx.moveTo(p.x, p.y);
+  for (let i = 0; i <= rays; i++) {
+    const a = from + (to-from)*i/rays, d = ray(p, a, max);
+    dctx.lineTo(p.x + Math.cos(a)*d, p.y + Math.sin(a)*d);
+  }
+  dctx.fill();
+}
+function drawDarkness(t) {
+  // Мерцание: лёгкая дрожь и редкие провалы
+  let f = 0.93 + Math.sin(t/90)*0.03 + Math.random()*0.04;
+  if (t % 7000 < 260 && Math.random() < 0.5) f *= 0.35;
+
+  dctx.setTransform(1,0,0,1,0,0);
+  dctx.globalCompositeOperation = 'source-over';
+  dctx.fillStyle = '#000'; dctx.fillRect(0, 0, dark.width, dark.height);
+  dctx.globalCompositeOperation = 'destination-out';
+  const k = zoom/2;
+  dctx.setTransform(k, 0, 0, k, W/4 - player.x*k, H/4 - player.y*k);
+  lightShape(player, 0, Math.PI*2, 64, AROUND, 0.7);
+  if (G.down[me] === null && !player.hid && !player.off) lightShape(player, player.angle-CONE, player.angle+CONE, 48, LIGHT, f);
+  if (remote && !remote.hid && !remote.off && G.down[1-me] === null) { // фонарик напарника тоже виден
+    lightShape(remote, 0, Math.PI*2, 32, 40, 0.6);
+    lightShape(remote, remote.angle-CONE, remote.angle+CONE, 32, LIGHT, f*0.75);
+  }
+  for (const l of LAMPS) { // тусклые мигающие лампы в комнатах
+    if (dist(l, player) > 600) continue;
+    const on = l.i % 3 ? 0.3 + Math.sin(t/300 + l.i)*0.04 : (Math.sin(t/130 + l.i) + Math.sin(t/47) > 0.3 ? 0.42 : 0.05);
+    lightShape(l, 0, Math.PI*2, 36, 125, on);
+  }
+  ctx.drawImage(dark, 0, 0, dark.width*2, dark.height*2);
+}
+
+// ===== Зерно =====
+const noise = document.createElement('canvas');
+noise.width = noise.height = 128;
+(() => {
+  const n = noise.getContext('2d'), img = n.createImageData(128, 128);
+  for (let i = 0; i < img.data.length; i += 4) {
+    img.data[i] = img.data[i+1] = img.data[i+2] = Math.random()*255;
+    img.data[i+3] = 22;
+  }
+  n.putImageData(img, 0, 0);
+})();
+const grain = ctx.createPattern(noise, 'repeat');
+
+// ===== Монстр, ранения, укрытия (всё считает хозяин комнаты) =====
+let me = 0;
+const G = { m: {}, down: [null, null], rev: [0, 0], end: 0, time: 0, hp: 100, keys: [], exit: {} };
+const spot = (x, y) => ({ x: (x+0.5)*TILE, y: (y+0.5)*TILE });
+const dist = (a, b) => Math.hypot(a.x-b.x, a.y-b.y);
+const anyWay = () => WAYS[Math.random()*WAYS.length | 0];
+const D = k => ({ s: [0.8,1,1.2], t: [180,300,420], w: [45,30,20], h: [60,100,160] })[k][CFG[3]];
+const choice = () => ['mode','map','mon','diff'].map(id => +$(id).value);
+
+function apply(c) { // загрузить настройки и карту
+  CFG = c; const M = MAPS[c[1]]; MAP = build(M);
+  player.x = (M.s[0]+0.5)*TILE; player.y = (M.s[1]+0.5)*TILE;
+  LAMPS = M.r.map((a, i) => ({ x: (a[0]+a[2]/2)*TILE, y: (a[1]+a[3]/2)*TILE, i }));
+  const seen = new Set([String(M.s)]), q = [M.s]; // только достижимые клетки
+  for (const [x, y] of q)
+    for (const [a, b] of [[x+1,y],[x-1,y],[x,y+1],[x,y-1]])
+      if (MAP[b]?.[a] === '.' && !seen.has(a+','+b)) { seen.add(a+','+b); q.push([a, b]); }
+  WAYS = q.map(p => spot(...p));
+  bake();
+}
+function respawn() {
+  [player, remote].forEach((p, k) => {
+    const i = k ? 1-me : me;
+    const at = MAPS[CFG[1]].s;
+    p.x = p.tx = (at[0] + i*2 + 0.5)*TILE; p.y = p.ty = (at[1]+0.5)*TILE; p.hid = p.off = false;
+  });
+  player.stamina = 100; player.tired = false; battery = 100; ready = 0; mine.clear();
+}
+function reset() {
+  const home = spot(...MAPS[CFG[1]].s), far = [...WAYS].sort((a, b) => dist(b, home) - dist(a, home));
+  const pick = () => ({ ...far[Math.random()*far.length*0.7 | 0] });
+  Object.assign(G, { down: [null, null], rev: [0, 0], end: 0, time: 0, hp: D('h'), exit: pick(),
+    keys: [...(CFG[0] === 1 ? [0,0,0] : []), 1,1,1,1].map(b => ({ ...pick(), b, got: false })) });
+  G.m = { ...far[0], tx: far[0].x, ty: far[0].y, a: 0, calm: 8, target: -1, mode: 'patrol', goal: anyWay() };
+  respawn();
+}
+function sees(a, b) {
+  const n = Math.ceil(dist(a, b)/10);
+  for (let i = 1; i < n; i++)
+    if (tile(a.x + (b.x-a.x)*i/n, a.y + (b.y-a.y)*i/n) === '#') return false;
+  return true;
+}
+function lit(p, i) { // монстр в луче фонарика?
+  const a = Math.atan2(G.m.y-p.y, G.m.x-p.x) - p.angle;
+  return !p.hid && !p.off && G.down[i] === null && dist(p, G.m) < 240 && Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) < CONE && sees(p, G.m);
+}
+// Поиск пути по клеткам: идём от цели к монстру
+function nextPoint(from, to) {
+  const n = MAP[0].length, id = p => Math.floor(p.y/TILE)*n + Math.floor(p.x/TILE);
+  const start = id(from), seen = new Set([id(to)]), queue = [id(to)];
+  if (start === queue[0]) return to;
+  for (const c of queue)
+    for (const q of [c-1, c+1, c-n, c+n]) {
+      if (seen.has(q) || MAP[Math.floor(q/n)]?.[q%n] !== '.') continue;
+      if (q === start) return spot(c%n, Math.floor(c/n));
+      seen.add(q); queue.push(q);
+    }
+  return null;
+}
+// Монстры: 0 тварь (видит и слышит), 1 призрак (сквозь стены), 2 слепой (только слух)
+function simulate(dt) {
+  const m = G.m, people = [player, remote], type = CFG[2];
+  if (G.end) return;
+  G.time += dt;
+  people.forEach((p, i) => {
+    if (G.down[i] === null) {
+      return;
+    }
+    if (G.down[1-i] === null && people[1-i].help && dist(p, people[1-i]) < 60) {
+      G.rev[i] += dt;
+      if (G.rev[i] >= 4) { G.down[i] = null; G.rev[i] = 0; m.calm = Math.max(m.calm, 4); }
+    } else { G.rev[i] = 0; G.down[i] += dt; }
+  });
+  if (G.down.every(d => d !== null) || G.down.some(d => d >= D('w'))) { G.end = 2; return; }
+  if (CFG[0] === 0 && G.time >= D('t')) G.end = 1;
+  if (CFG[0] === 1 && !keysLeft() && people.every((p, i) => G.down[i] === null && dist(p, G.exit) < 60)) G.end = 1;
+
+  m.calm -= dt;
+  let seen = -1, best = 1e9;
+  if (m.calm <= 0) people.forEach((p, i) => {
+    const d = dist(m, p);
+    if (G.down[i] !== null || (p.hid && !(type === 0 && m.target === i && d < 130))) return;
+    const creak = p.noise && creaky(Math.floor(p.x/TILE), Math.floor(p.y/TILE));
+    const noise = p.noise === 2 || creak ? (type === 2 ? 450 : 330) : type === 2 && p.noise === 1 ? 150 : 0;
+    const spotted = type === 0 ? d < (p.off ? 100 : 230) && sees(m, p) : d < (type === 1 ? 170 : 28);
+    if (spotted) { if (d < best) { seen = i; best = d; } }
+    else if (type !== 1 && d < noise && m.mode !== 'chase') { m.mode = 'hear'; m.goal = { x: p.x, y: p.y }; }
+  });
+  m.target = seen;
+  // приманка отвлекает того, кто не видит жертву
+  people.forEach((p, i) => {
+    const q = i === me ? decoy : p.q;
+    if (q && q.n !== p.used) { p.used = q.n; if (seen < 0) { m.mode = 'hear'; m.goal = { x: q.x, y: q.y }; } }
+  });
+  // особые умения: тварь делает рывки, призрак телепортируется, слепой кричит и слышит эхо
+  m.cd = (m.cd ?? 12) - dt;
+  if (m.cd <= 0 && m.calm <= 0) {
+    m.cd = type === 0 ? 6 : type === 1 ? 18 : 11;
+    const p = people[Math.random()*2 | 0];
+    if (type === 1 && seen < 0) {
+      const near = WAYS.filter(w => dist(w, p) > 170 && dist(w, p) < 300);
+      if (near.length) Object.assign(m, near[Math.random()*near.length | 0]);
+    }
+    if (type === 2 && p.noise && dist(m, p) < 600) { m.mode = 'hear'; m.goal = { x: p.x, y: p.y }; }
+  }
+  if (seen >= 0) {
+    const p = people[seen];
+    m.mode = 'chase'; m.goal = { x: p.x, y: p.y };
+    if (best < 28) {
+      G.down[seen] = 0; p.hid = false; m.calm = 9; m.target = -1; m.mode = 'patrol';
+      m.goal = WAYS.reduce((a, b) => dist(b, p) > dist(a, p) ? b : a);
+    }
+  } else if (m.mode === 'chase') m.mode = 'hear';
+
+  let slow = 1;
+  if (CFG[0] === 2) { // охота: свет жжёт монстра
+    const burn = people.filter(lit);
+    if (burn.length) {
+      G.hp -= burn.length*6*dt; slow = 0.6;
+      if (m.calm <= 0) { m.mode = 'chase'; m.goal = { x: burn[0].x, y: burn[0].y }; }
+      if (G.hp <= 0) G.end = 1;
+    }
+  }
+  if (dist(m, m.goal) < 8) { m.mode = 'patrol'; m.goal = anyWay(); }
+  const t = type === 1 ? m.goal : nextPoint(m, m.goal);
+  if (!t) { m.goal = anyWay(); return; }
+  const speed = [[60,90,115], [45,45,75], [45,135,135]][type][['patrol','hear','chase'].indexOf(m.mode)];
+  const len = dist(m, t), step = Math.min(len, speed*D('s')*slow*(type === 0 && m.mode === 'chase' && m.cd < 1.2 ? 1.45 : 1)*(1 + (CFG[0] === 1 ? (3 - keysLeft())*0.09 : 0))*dt);
+  if (len > 0) { m.a = Math.atan2(t.y-m.y, t.x-m.x); m.x += (t.x-m.x)/len*step; m.y += (t.y-m.y)/len*step; }
+}
+function sync(g) { // гость получает состояние от хозяина
+  if (String(g.c) !== String(CFG)) { apply(g.c); respawn(); }
+  if (G.end && !g.e) { respawn(); was = [null, null]; }
+  G.down = g.d; G.rev = g.v; G.end = g.e; G.time = g.t; G.hp = g.h; G.keys = g.k; G.exit = g.x;
+  [G.m.tx, G.m.ty, G.m.a] = g.m;
+}
+function drawMonster(t) {
+  const m = G.m, w = Math.sin(t/120)*5, type = CFG[2];
+  ctx.save(); ctx.translate(m.x, m.y); ctx.rotate(m.a); ctx.lineCap = 'round';
+  if (type === 1) { // призрак с развевающимся саваном
+    ctx.globalAlpha = 0.55 + Math.sin(t/200)*0.2;
+    for (let k = 0; k < 4; k++) oval(-k*8, Math.sin(t/150+k)*k*2, 16-k*3, 15-k*3, '#b8d8e0');
+    oval(8, -5, 3, 4, '#000'); oval(8, 5, 3, 4, '#000'); oval(13, 0, 3, 5, '#000');
+  } else {
+    ctx.strokeStyle = type ? '#8a6a60' : '#171012'; ctx.lineWidth = 5;
+    for (const k of [-1, 1]) {
+      ctx.beginPath(); ctx.moveTo(0, k*10); ctx.lineTo(10, k*(24+w*k)); ctx.lineTo(32, k*13); ctx.stroke();
+    }
+    oval(-4, 0, 13, 17, type ? '#a58078' : '#1d1214'); oval(10, 0, 10, 9, type ? '#c4a49a' : '#5d5552');
+    if (type) { oval(15, 0, 4, 7, '#300'); oval(4, -10, 4, 6, '#c4a49a'); oval(4, 10, 4, 6, '#c4a49a'); }
+    else { oval(15, -4, 2.5, 2.5, '#f22'); oval(15, 4, 2.5, 2.5, '#f22'); oval(17, 0, 2, 4, '#000'); }
+  }
+  ctx.restore();
+}
+
+// ===== Звуки (синтез, без файлов) =====
+let ac = null, hiss = null;
+function audio() {
+  const A = window.AudioContext || window.webkitAudioContext;
+  if (!A) return;
+  if (!ac) {
+    ac = new A();
+    hiss = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
+    const d = hiss.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random()*2 - 1;
+  }
+  ac.resume();
+}
+// f — частота, dur — длина, vol — громкость, type 'noise' — шум через фильтр
+function snd(f, dur, vol, type = 'sine', to = f, wait = 0) {
+  if (!ac) return;
+  const t = ac.currentTime + wait, g = ac.createGain();
+  g.gain.setValueAtTime(0.001, t);
+  g.gain.exponentialRampToValueAtTime(vol, t + 0.02);
+  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  g.connect(ac.destination);
+  let src, node;
+  if (type === 'noise') {
+    src = ac.createBufferSource(); src.buffer = hiss;
+    node = ac.createBiquadFilter(); node.type = 'bandpass'; src.connect(node); node.connect(g);
+  } else { src = node = ac.createOscillator(); src.type = type; src.connect(g); }
+  node.frequency.setValueAtTime(f, t);
+  node.frequency.exponentialRampToValueAtTime(to, t + dur);
+  src.start(t); src.stop(t + dur);
+}
+const timers = { step: 0, heart: 0, growl: 0, rare: 8 };
+let flash = 0, was = [null, null];
+function effects(dt) {
+  for (const k in timers) timers[k] -= dt;
+  const d = dist(player, G.m);
+  if (player.moving && timers.step <= 0) { timers.step = player.run ? 0.27 : 0.45; snd(220, 0.09, player.run ? 0.5 : 0.25, 'noise'); }
+  if (d < 320 && timers.heart <= 0) {
+    timers.heart = 0.4 + d/400;
+    snd(70, 0.15, 0.7, 'sine', 40); snd(60, 0.15, 0.5, 'sine', 35, 0.18);
+  }
+  if (d < 280 && timers.growl <= 0) { timers.growl = 2.6; snd(85, 1.3, 0.35*(1 - d/320), 'sawtooth', 45); }
+  if (timers.rare <= 0) {
+    timers.rare = 9 + Math.random()*12;
+    const r = Math.random();
+    if (r < 0.33) snd(180, 1.1, 0.06, 'sawtooth', 420);                              // скрип двери
+    else if (r < 0.66) [0, 0.3, 0.6].forEach(w => snd(120, 0.12, 0.4, 'sine', 60, w)); // стук
+    else snd(1800, 1.6, 0.15, 'noise', 900);                                          // шёпот
+  }
+  G.down.forEach((v, i) => { // скример в момент поимки
+    if (v !== null && was[i] === null) {
+      const vol = i === me ? 0.8 : 0.3;
+      snd(1100, 0.9, vol, 'sawtooth', 180); snd(2500, 0.6, vol, 'noise', 500);
+      if (i === me) { flash = 1; navigator.vibrate?.([200, 80, 300]); }
+    }
+    was[i] = v;
+  });
+}
+
+// ===== Кнопки и сообщения =====
+function shelter() {
+  return [[26,0],[-26,0],[0,26],[0,-26]].some(o => 'WB'.includes(tile(player.x+o[0], player.y+o[1])));
+}
+function hud() {
+  const mine = G.down[me], other = G.down[1-me];
+  if (mine !== null) player.hid = false;
+  const canHelp = mine === null && !player.hid && other !== null && dist(player, remote) < 60;
+  if (!canHelp) player.help = false;
+  $('help').classList.toggle('hidden', !canHelp);
+  $('hide').classList.toggle('hidden', mine !== null || !(player.hid || shelter()));
+  $('hide').textContent = player.hid ? 'Вылезти' : 'Спрятаться';
+  const left = v => Math.max(0, Math.ceil(D('w') - v)) + ' с';
+  const i = mine !== null ? me : 1-me;
+  $('msg').textContent = G.rev[i] > 0 ? 'Помощь: ' + Math.min(100, Math.round(G.rev[i]*25)) + '%'
+    : mine !== null ? 'Вы ранены. Ждите помощи: ' + left(mine)
+    : other !== null ? 'Напарник лежит! ' + left(other) : '';
+  const sec = Math.max(0, Math.ceil(D('t') - G.time)), got = 3 - keysLeft();
+  $('info').textContent = CFG[0] === 0 ? 'Продержитесь ' + Math.floor(sec/60) + ':' + String(sec%60).padStart(2, '0')
+    : CFG[0] === 1 ? (got < 3 ? 'Найдите ключи: ' + got + '/3' : 'К зелёному выходу, вдвоём!')
+    : 'Жгите монстра фонариком: ' + Math.max(0, Math.ceil(G.hp/D('h')*100)) + '%';
+  $('end').classList.toggle('hidden', !G.end);
+  $('endTitle').textContent = G.end === 1 ? 'Победа' : 'Поражение';
+  $('endText').textContent = isHost ? '' : 'Ждём создателя комнаты…';
+  $('again').classList.toggle('hidden', !isHost);
+}
+
+// ===== Главный цикл =====
+function loop(t) {
+  const dt = Math.min((t-last)/1000, 0.05); last = t;
+  const live = playing && remote;
+  if (live) {
+    const k = Math.min(1, dt*15);
+    remote.x += (remote.tx - remote.x)*k; remote.y += (remote.ty - remote.y)*k;
+    if (!G.end) { update(dt); gear(dt); }
+    if (isHost) simulate(dt);
+    else { G.m.x += (G.m.tx - G.m.x)*k; G.m.y += (G.m.ty - G.m.y)*k; }
+    if (!G.end) effects(dt);
+    hud();
+  }
+  flash = Math.max(0, flash - dt*1.2);
+  $('flash').style.opacity = flash*0.8;
+  canvas.style.transform = flash > 0 ? `translate(${(Math.random()-0.5)*30*flash}px,${(Math.random()-0.5)*30*flash}px)` : '';
+
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  box(0, 0, W, H, '#000');
+  ctx.save();
+  ctx.translate(W/2, H/2); ctx.scale(zoom, zoom); ctx.translate(-player.x, -player.y);
+  ctx.drawImage(baked, 0, 0);
+  if (live && CFG[0] === 1) {
+    const e = G.exit, open = !keysLeft();
+    box(e.x-20, e.y-22, 40, 44, '#24160e'); box(e.x-16, e.y-18, 32, 36, open ? '#2f9e55' : '#5a3825');
+  }
+  if (live) for (const k of G.keys) if (!k.got) {
+      if (k.b) { box(k.x-7, k.y-11, 14, 22, '#3c9'); box(k.x-3, k.y-15, 6, 4, '#ccc'); box(k.x-7, k.y-2, 14, 4, '#132'); continue; }
+      oval(k.x-6, k.y, 7, 7, '#e8b830'); oval(k.x-6, k.y, 3, 3, '#3b2e24');
+      box(k.x, k.y-2, 14, 4, '#e8b830'); box(k.x+9, k.y, 4, 7, '#e8b830');
+  }
+  if (remote && !remote.hid) drawPlayer(remote, 1-me);
+  drawPlayer(player, me);
+  if (live) drawMonster(t);
+  ctx.restore();
+  drawDarkness(t);
+  if (live && CFG[2] !== 2 && dist(player, G.m) < 260 && (CFG[2] === 1 || sees(player, G.m)))
+    for (const k of [-4, 4])
+      oval(W/2 + (G.m.x - player.x + k)*zoom, H/2 + (G.m.y - player.y)*zoom, 2, 2, CFG[2] ? '#8ef' : '#e11');
+
+  // пыль в воздухе и виньетка, краснеющая рядом с монстром
+  ctx.fillStyle = '#d8c8a022';
+  for (let i = 0; i < 35; i++) ctx.fillRect((i*97 + t*0.008*(1 + i%3)) % W, (i*173 + Math.sin(t/900 + i)*20 + t*0.004) % H, 2, 2);
+  const fear = live ? Math.max(0, 1 - dist(player, G.m)/330) : 0;
+  const v = ctx.createRadialGradient(W/2, H/2, Math.min(W, H)*0.25, W/2, H/2, Math.max(W, H)*0.65);
+  v.addColorStop(0, '#0000');
+  v.addColorStop(1, `rgba(${Math.round(150*fear)},0,0,${0.6 + fear*0.25*(1 + Math.sin(t/120))/2})`);
+  box(0, 0, W, H, v);
+  const ox = Math.random()*128, oy = Math.random()*128;
+  ctx.translate(-ox, -oy);
+  ctx.fillStyle = grain; ctx.fillRect(0, 0, W+128, H+128);
+  requestAnimationFrame(loop);
+}
+
+$('again').onclick = () => { // хозяин возвращается в лобби с тем же кодом
+  show(false); $('go').classList.remove('hidden'); note('Выберите настройки и нажмите «Начать игру».');
+};
+$('go').onclick = () => { $('go').classList.add('hidden'); apply(choice()); reset(); was = [null, null]; show(true); };
+$('hide').onpointerdown = () => { player.hid = !player.hid; snd(150, 0.3, 0.2, 'sawtooth', 90); };
+$('help').addEventListener('pointerdown', e => { $('help').setPointerCapture(e.pointerId); player.help = true; });
+['pointerup','pointercancel','lostpointercapture'].forEach(n =>
+  $('help').addEventListener(n, () => { player.help = false; }));
+
+// ===== Виртуальный джойстик =====
+let joyId = null, joyX = 0, joyY = 0;
+function placeJoy(x, y) {
+  joyX = x; joyY = y;
+  $('joy').style.left = (x-60) + 'px'; $('joy').style.top = (y-60) + 'px';
+}
+function resetJoy() {
+  joyId = null; input.x = input.y = 0;
+  placeJoy(90, H-100);
+  $('knob').style.transform = '';
+}
+function moveJoy(e) {
+  if (e.pointerId !== joyId) return;
+  let dx = e.clientX - joyX, dy = e.clientY - joyY;
+  const len = Math.hypot(dx, dy), max = 45;
+  if (len > max) { dx *= max/len; dy *= max/len; }
+  input.x = dx/max; input.y = dy/max;
+  $('knob').style.transform = `translate(${dx}px,${dy}px)`;
+}
+$('zone').addEventListener('pointerdown', e => {
+  if (joyId !== null) return;
+  joyId = e.pointerId;
+  $('zone').setPointerCapture(joyId);
+  placeJoy(e.clientX, e.clientY);
+});
+$('zone').addEventListener('pointermove', moveJoy);
+['pointerup','pointercancel','lostpointercapture'].forEach(n =>
+  $('zone').addEventListener(n, e => { if (e.pointerId === joyId) resetJoy(); }));
+
+// ===== Кнопка бега (удерживать) =====
+function setRun(on) { input.run = on; $('run').classList.toggle('on', on); }
+$('run').addEventListener('pointerdown', e => { $('run').setPointerCapture(e.pointerId); setRun(true); });
+['pointerup','pointercancel','lostpointercapture'].forEach(n =>
+  $('run').addEventListener(n, () => setRun(false)));
+
+// ===== Меню =====
+function show(game) {
+  playing = game;
+  $('menu').classList.toggle('hidden', game);
+  $('hud').classList.toggle('hidden', !game);
+  resetJoy(); setRun(false);
+}
+
+// ===== Сеть (PeerJS) =====
+const PREFIX = 'vyzhivanie-dom-';                 // чтобы коды не пересекались с чужими
+const ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';   // без похожих O/0 и I/1
+const COLORS = ['#7f8a8c', '#a4604c'];
+const FAIL = 'Не удалось соединиться. Выключите VPN или смените сеть и попробуйте снова.';
+let peer = null, conn = null, isHost = false, heard = 0, tick = 0, waitTimer = 0;
+
+function note(text) { $('note').textContent = text; }
+function busy(on) {
+  $('create').disabled = $('join').disabled = $('code').disabled = on;
+  $('cancel').classList.toggle('hidden', !on);
+}
+
+// Выход из комнаты: предупреждаем напарника и закрываем соединение
+function leave(message) {
+  clearTimeout(waitTimer);
+  const p = peer, c = conn;
+  peer = conn = remote = null;
+  if (c && c.open) c.send({ t: 'bye' });
+  if (p) setTimeout(() => p.destroy(), 200);
+  $('big').textContent = ''; $('go').classList.add('hidden');
+  busy(false); show(false); note(message);
+}
+
+function newPeer(id) {
+  const p = id ? new Peer(id) : new Peer();
+  // Телефон свернули: переподключаемся к серверу с тем же кодом
+  p.on('disconnected', () => setTimeout(() => {
+    if (p === peer && p.disconnected && !p.destroyed) p.reconnect();
+  }, 1000));
+  p.on('error', e => {
+    if (p !== peer || (conn && conn.open)) return;
+    if (e.type === 'peer-unavailable') return leave('Комната не найдена. Проверьте код.');
+    if (e.type === 'unavailable-id' && isHost && !$('big').textContent) return createRoom();
+    setTimeout(() => { if (p === peer && p.destroyed) leave('Нет связи с сервером. Проверьте интернет.'); }, 100);
+  });
+  return p;
+}
+
+function createRoom() {
+  if (!window.Peer) return note('Сеть не загрузилась. Проверьте интернет и обновите страницу.');
+  if (peer) peer.destroy();
+  isHost = true;
+  let code = '';
+  for (let i = 0; i < 4; i++) code += ABC[Math.random()*ABC.length | 0];
+  busy(true); note('Создаём комнату…');
+  const p = peer = newPeer(PREFIX + code);
+  p.on('open', () => {
+    if (p !== peer || conn) return;
+    $('big').textContent = code;
+    note('Передайте код напарнику и ждите.');
+  });
+  p.on('connection', c => {
+    if (p !== peer) return;
+    if (conn) { // третий лишний
+      c.on('open', () => { c.send({ t: 'full' }); setTimeout(() => c.close(), 500); });
+      return;
+    }
+    wire(c);
+  });
+}
+
+function joinRoom() {
+  const code = $('code').value;
+  if (!window.Peer) return note('Сеть не загрузилась. Проверьте интернет и обновите страницу.');
+  if (code.length < 4) return note('Введите 4 символа кода.');
+  isHost = false; busy(true); note('Подключаемся…');
+  const p = peer = newPeer();
+  waitTimer = setTimeout(() => leave(FAIL), 15000);
+  p.on('open', () => { if (p === peer && !conn) wire(p.connect(PREFIX + code, { reliable: true })); });
+}
+
+function wire(c) {
+  conn = c;
+  clearTimeout(waitTimer);
+  waitTimer = setTimeout(() => { if (conn === c && !c.open) lost(c, FAIL); }, 15000);
+  c.on('open', () => { if (conn === c) { clearTimeout(waitTimer); heard = Date.now(); startGame(); } });
+  c.on('data', d => {
+    if (conn !== c) return;
+    heard = Date.now();
+    if (d.t === 'full') leave('В комнате уже двое.');
+    else if (d.t === 'bye') lost(c, 'Напарник вышел из игры.');
+    else if (d.t === 'p' && remote) {
+      Object.assign(remote, { tx: d.x, ty: d.y, angle: d.a, hid: d.h, noise: d.r, help: d.k, off: d.o, q: d.q });
+      if (!isHost && d.g) sync(d.g);
+      if (isHost) d.u.forEach(i => { if (G.keys[i]) G.keys[i].got = true; });
+    }
+  });
+  c.on('close', () => lost(c));
+  c.on('error', () => lost(c));
+}
+
+// Напарник пропал: хозяин ждёт в лобби, гость возвращается в меню
+function lost(c, message) {
+  if (conn !== c) return;
+  if (!isHost) return leave(message || 'Связь потеряна. Войдите по коду ещё раз.');
+  conn = remote = null;
+  c.close(); show(false); $('go').classList.add('hidden');
+  note('Напарник отключился. Ждём его по тому же коду.');
+}
+
+function startGame() {
+  me = isHost ? 0 : 1;
+  const spawn = [9.5*TILE, 11.5*TILE], y = 15.5*TILE;
+  Object.assign(player, { x: spawn[me], y, angle: -Math.PI/2, stamina: 100, tired: false, color: COLORS[me] });
+  remote = { x: spawn[1-me], y, tx: spawn[1-me], ty: y, angle: -Math.PI/2, color: COLORS[1-me] };
+  $('who').innerHTML = [0, 1].map(i =>
+    `<span style="color:${COLORS[i]}">● Игрок ${i+1}${i === me ? ' (ты)' : ''}</span>`).join(' &nbsp; ');
+  if (isHost) apply(choice());
+  reset(); was = [null, null]; show(true);
+}
+
+// 15 раз в секунду отправляем свою позицию
+setInterval(() => {
+  const now = Date.now();
+  if (now - tick > 2000) heard = now; // наша вкладка спала: даём напарнику время
+  tick = now;
+  if (!conn || !conn.open || !remote) return;
+  conn.send({ t: 'p', x: player.x, y: player.y, a: player.angle, h: player.hid, r: player.noise, o: player.off, q: decoy, u: [...mine], k: player.help,
+    g: isHost ? { m: [G.m.x, G.m.y, G.m.a], d: G.down, v: G.rev, e: G.end, t: G.time, h: G.hp, k: G.keys, x: G.exit, c: CFG } : null });
+  if (now - heard > 10000) lost(conn);
+}, 66);
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && peer && peer.disconnected && !peer.destroyed) peer.reconnect();
+});
+$('create').onclick = () => { audio(); createRoom(); };
+$('join').onclick = () => { audio(); joinRoom(); };
+document.addEventListener('pointerdown', () => ac && ac.resume());
+$('cancel').onclick = () => leave('Отменено.');
+$('code').oninput = e => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); };
+$('back').onclick = () => leave('Вы вышли из комнаты.');
+
+document.addEventListener('contextmenu', e => e.preventDefault());
+window.addEventListener('resize', resize);
+apply(CFG);
+resize();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
